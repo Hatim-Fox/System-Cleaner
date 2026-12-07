@@ -1,0 +1,46 @@
+# Python bytecode & caches
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Virtual environments & secrets
+.env
+.venv/
+venv/
+env/
+ENV/
+env.bak/
+venv.bak/
+
+# PyInstaller build outputs & specs
+build/
+dist/
+*.spec
+*.manifest
+
+# Local SQLite database & user custom Explorer icons
+data/*.db
+data/*.db-wal
+data/*.db-shm
+assets/icons/custom/
+
+# Testing, coverage & linters
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# Packaging & logs
+*.egg-info/
+*.egg
+pip-log.txt
+pip-delete-this-directory.txt
+
+# IDEs & OS artifacts
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
