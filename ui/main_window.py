@@ -26,13 +26,14 @@ from PySide6.QtWidgets import (
 from core.models import format_size
 from core.quick_cleaner import is_running_as_admin, relaunch_as_admin
 from db.database import MetadataDatabase
+from ui.ai_settings_dialog import AISettingsDialog
 from ui.auditor_tab import AuditorTab
 from ui.dev_cleaner_tab import DevCleanerTab
 from ui.media_cleaner_tab import MediaCleanerTab
 from ui.quick_clean_tab import QuickCleanTab
 from ui.widgets import render_svg_icon
 
-APP_VERSION = "1.7.1"
+APP_VERSION = "1.7.3"
 
 _FROZEN_ROOT = getattr(sys, "_MEIPASS", None)
 ASSETS_ICONS_DIR = (
@@ -187,6 +188,12 @@ class MainWindow(QMainWindow):
         self._sidebar_elevate_btn.clicked.connect(self._on_sidebar_elevate_clicked)
         side_layout.addWidget(self._sidebar_elevate_btn)
 
+        self._sidebar_ai_btn = QPushButton("AI Settings")
+        self._sidebar_ai_btn.setObjectName("PrimaryButton")
+        self._sidebar_ai_btn.setCursor(Qt.PointingHandCursor)
+        self._sidebar_ai_btn.clicked.connect(self._on_ai_settings_clicked)
+        side_layout.addWidget(self._sidebar_ai_btn)
+
         main_layout.addWidget(sidebar)
 
         # Content Stack
@@ -207,6 +214,10 @@ class MainWindow(QMainWindow):
         self.quick_clean_tab.reclaimable_changed.connect(self._on_temp_summary)
         self.media_cleaner_tab.recoverable_changed.connect(self._on_media_summary)
         self.dev_cleaner_tab.reclaimable_changed.connect(self._on_dev_summary)
+
+    def _on_ai_settings_clicked(self) -> None:
+        dlg = AISettingsDialog(self)
+        dlg.exec()
 
     def _on_sidebar_elevate_clicked(self) -> None:
         if relaunch_as_admin():

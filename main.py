@@ -15,6 +15,7 @@ if str(APP_ROOT) not in sys.path:
 from PySide6.QtCore import QCoreApplication, Qt
 from PySide6.QtWidgets import QApplication, QMessageBox
 
+from core.local_service import LocalServiceManager
 from ui.main_window import MainWindow
 
 
@@ -60,6 +61,9 @@ def main() -> int:
         Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
     )
     app = QApplication(sys.argv)
+    local_service = LocalServiceManager()
+    local_service.start()
+    app.aboutToQuit.connect(local_service.stop)
     if getattr(sys, "frozen", False):
         bundled_plugins = APP_ROOT / "PySide6" / "plugins"
         if bundled_plugins.is_dir():
@@ -76,7 +80,9 @@ def main() -> int:
 
     window = MainWindow()
     window.show()
-    return app.exec()
+    exit_code = app.exec()
+    local_service.stop()
+    return exit_code
 
 
 if __name__ == "__main__":

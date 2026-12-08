@@ -22,6 +22,7 @@ from PySide6.QtCore import (
     QSize,
     QSortFilterProxyModel,
     Qt,
+    QThread,
     QThreadPool,
     Signal,
 )
@@ -75,8 +76,11 @@ from core.scanner import (
     scan_single_folder,
     scan_target_directories,
 )
+from core.ai_config import AIConfig
+from core.ai_providers import create_provider
 from core.win_icon import apply_explorer_folder_icon, remove_explorer_folder_icon
 from db.database import MetadataDatabase
+from ui.ai_settings_dialog import AIExplanationDialog, AISettingsDialog
 from ui.edit_dialog import EditFolderDialog
 from ui.widgets import ElidedLabel, render_svg_icon
 
@@ -690,6 +694,62 @@ class _CacheCleanWorker(QRunnable):
             self.signals.error.emit(str(exc))
 
 
+class _AIExplainWorker(QThread):
+    finished_ok = Signal(str, str, str)
+    failed = Signal(str)
+
+    def __init__(self, config: AIConfig, item: AuditedFolder) -> None:
+        super().__init__()
+        self._config = config
+        self._item = item
+
+    def _sample_entries(self, path: str, limit: int = 25) -> str:
+        try:
+            entries = []
+            with os.scandir(path) as it:
+                for idx, entry in enumerate(it):
+                    if idx >= limit:
+                        entries.append("... (more items)")
+                        break
+                    kind = "DIR" if entry.is_dir(follow_symlinks=False) else "FILE"
+                    entries.append(f"- [{kind}] {entry.name}")
+            return "\n".join(entries) if entries else "(empty folder)"
+        except Exception as e:
+            return f"(could not list entries: {e})"
+
+    def run(self) -> None:
+        try:
+            item = self._item
+            sample = self._sample_entries(item.folder_path)
+            system_prompt = (
+                "You are a Windows system & application storage expert helping a user decide "
+                "whether an unknown folder can be safely deleted. Be concise, practical, and accurate. "
+                "Do not guess file contents you didn't see."
+            )
+            user_prompt = (
+                f"Explain this Windows folder so the user can decide whether to keep or delete it:\n\n"
+                f"Folder Name: {item.actual_name}\n"
+                f"Full Path: {item.folder_path}\n"
+                f"Location Category: {item.location.value}\n"
+                f"Current Status: {item.status.value} ({item.match_reason})\n"
+                f"Size: {format_size(item.size_bytes)} "
+                f"({item.folder.file_count:,} files, {item.folder.dir_count:,} subfolders)\n"
+                f"Last Modified: {format_timestamp(item.last_modified)} ({item.days_inactive} days ago)\n"
+                f"Linked App: {item.linked_app or 'None detected'}\n\n"
+                f"Top-level entries:\n{sample}\n\n"
+                "Please answer clearly with these 4 sections:\n"
+                "1. What this folder is (which app, tool, or Windows component creates it)\n"
+                "2. Typical contents (based on the folder name and top-level entries)\n"
+                "3. Where it is usually used\n"
+                "4. Deletion safety (Safe / Caution / Unsafe — and what happens if deleted)"
+            )
+            provider = create_provider(self._config)
+            reply = provider.chat(system_prompt, user_prompt)
+            self.finished_ok.emit(item.display_name, item.folder_path, reply)
+        except Exception as e:
+            self.failed.emit(str(e))
+
+
 class AuditorTab(QWidget):
     """Main tab housing the top toolbar, folder table, and folder details/edit side panel."""
 
@@ -703,6 +763,7 @@ class AuditorTab(QWidget):
         self._active_cancel_event: Optional[threading.Event] = None
         self._is_scanning = False
         self._active_workers: set[QRunnable] = set()
+        self._ai_worker: Optional[_AIExplainWorker] = None
 
         self._model = AuditorTableModel(self._icon_cache, self)
         self._proxy = AuditorFilterProxyModel(self)
@@ -944,6 +1005,8 @@ class AuditorTab(QWidget):
         panel_layout.addStretch(1)
 
         # Side Panel Quick Actions
+        self._btn_explain_ai = QPushButton("Explain with AI")
+        self._btn_explain_ai.setObjectName("PrimaryButton")
         self._btn_edit = QPushButton("Edit / Identify")
         self._btn_edit.setObjectName("PrimaryButton")
         self._btn_open_explorer = QPushButton("Open in Explorer")
@@ -956,6 +1019,7 @@ class AuditorTab(QWidget):
         self._btn_delete.setObjectName("DangerButton")
 
         for btn in (
+            self._btn_explain_ai,
             self._btn_edit,
             self._btn_open_explorer,
             self._btn_whitelist,
@@ -965,6 +1029,7 @@ class AuditorTab(QWidget):
             btn.setCursor(Qt.PointingHandCursor)
             btn.setMinimumHeight(34)
 
+        panel_layout.addWidget(self._btn_explain_ai)
         panel_layout.addWidget(self._btn_edit)
         panel_layout.addWidget(self._btn_open_explorer)
         panel_layout.addWidget(self._btn_whitelist)
@@ -1020,6 +1085,7 @@ class AuditorTab(QWidget):
         self._table.doubleClicked.connect(self._on_row_double_clicked)
         self._table.customContextMenuRequested.connect(self._on_context_menu)
 
+        self._btn_explain_ai.clicked.connect(lambda: self._explain_selected_with_ai())
         self._btn_edit.clicked.connect(lambda: self._edit_selected())
         self._btn_open_explorer.clicked.connect(lambda: self._open_selected_in_explorer())
         self._btn_whitelist.clicked.connect(lambda: self._toggle_selected_whitelist())
@@ -1161,6 +1227,7 @@ class AuditorTab(QWidget):
             self._btn_delete.setText("Move to Recycle Bin")
             self._btn_delete.setToolTip("")
             for btn in (
+                self._btn_explain_ai,
                 self._btn_edit,
                 self._btn_open_explorer,
                 self._btn_whitelist,
@@ -1199,6 +1266,9 @@ class AuditorTab(QWidget):
         self._detail_linked_app.setText(linked_str)
         self._detail_notes.setText(item.notes or "No notes added.")
 
+        self._btn_explain_ai.setEnabled(
+            self._ai_worker is None or not self._ai_worker.isRunning()
+        )
         self._btn_edit.setEnabled(True)
         self._btn_open_explorer.setEnabled(True)
 
@@ -1271,6 +1341,7 @@ class AuditorTab(QWidget):
             return
 
         menu = QMenu(self)
+        act_explain_ai = QAction("Explain with AI", self)
         act_open = QAction("Open in Explorer", self)
         act_edit = QAction("Edit / Identify", self)
         act_whitelist = QAction(
@@ -1297,12 +1368,14 @@ class AuditorTab(QWidget):
             act_clear_cache.setEnabled(False)
             act_delete.setEnabled(False)
 
+        act_explain_ai.triggered.connect(self._explain_selected_with_ai)
         act_open.triggered.connect(self._open_selected_in_explorer)
         act_edit.triggered.connect(self._edit_selected)
         act_whitelist.triggered.connect(self._toggle_selected_whitelist)
         act_clear_cache.triggered.connect(self._clear_selected_cache)
         act_delete.triggered.connect(self._delete_selected)
 
+        menu.addAction(act_explain_ai)
         menu.addAction(act_open)
         menu.addAction(act_edit)
         menu.addSeparator()
@@ -1310,6 +1383,61 @@ class AuditorTab(QWidget):
         menu.addAction(act_clear_cache)
         menu.addAction(act_delete)
         menu.exec(self._table.viewport().mapToGlobal(pos))
+
+    def _explain_selected_with_ai(self) -> None:
+        item = self._selected_item()
+        if item is None:
+            return
+        if self._ai_worker is not None and self._ai_worker.isRunning():
+            return
+
+        cfg = AIConfig.load()
+        if not cfg.is_configured():
+            reply = QMessageBox.question(
+                self,
+                "AI Assistant Not Configured",
+                "No AI provider is configured yet. Would you like to open AI Settings now?",
+                QMessageBox.Yes | QMessageBox.No,
+            )
+            if reply == QMessageBox.Yes:
+                if AISettingsDialog(self).exec():
+                    cfg = AIConfig.load()
+                else:
+                    return
+            else:
+                return
+
+        if not cfg.is_configured():
+            return
+
+        self._btn_explain_ai.setEnabled(False)
+        self._btn_explain_ai.setText("Analyzing with AI...")
+        self._scan_status_label.setText(f"Asking AI about '{item.actual_name}'...")
+
+        self._ai_worker = _AIExplainWorker(cfg, item)
+        self._ai_worker.finished_ok.connect(self._on_ai_explain_done)
+        self._ai_worker.failed.connect(self._on_ai_explain_error)
+        self._ai_worker.start()
+
+    def _on_ai_explain_done(self, folder_name: str, folder_path: str, explanation: str) -> None:
+        self._btn_explain_ai.setText("Explain with AI")
+        self._btn_explain_ai.setEnabled(self._selected_item() is not None)
+        self._scan_status_label.setText(f"AI analysis complete for '{folder_name}'.")
+        dlg = AIExplanationDialog(folder_name, folder_path, explanation, self)
+        dlg.exec()
+
+    def _on_ai_explain_error(self, error_msg: str) -> None:
+        self._btn_explain_ai.setText("Explain with AI")
+        self._btn_explain_ai.setEnabled(self._selected_item() is not None)
+        self._scan_status_label.setText("AI analysis failed.")
+        reply = QMessageBox.warning(
+            self,
+            "AI Analysis Failed",
+            f"Could not get an AI explanation:\n\n{error_msg}\n\nOpen AI Settings?",
+            QMessageBox.Yes | QMessageBox.No,
+        )
+        if reply == QMessageBox.Yes:
+            AISettingsDialog(self).exec()
 
     def _open_selected_in_explorer(self) -> None:
         item = self._selected_item()
