@@ -28,10 +28,11 @@ echo.
 echo [3/3] Packaging SystemCleaner.exe...
 python -m PyInstaller --noconfirm --clean --onefile --windowed ^
     --name "SystemCleaner" ^
-    --icon="assets\icons\app_logo.ico" ^
+    --icon="assets\icon.ico" ^
     --paths "." ^
     --add-data "ui\styles.qss;ui" ^
     --add-data "ui\assets;ui\assets" ^
+    --add-data "assets\icon.ico;assets" ^
     --add-data "assets\icons;assets\icons" ^
     --hidden-import "PySide6.QtSvg" ^
     --hidden-import "PySide6.QtSvgWidgets" ^

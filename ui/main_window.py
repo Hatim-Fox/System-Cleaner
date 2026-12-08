@@ -7,8 +7,7 @@ from pathlib import Path
 from typing import Optional
 
 from PySide6.QtCore import Qt, QThreadPool, Slot
-from PySide6.QtGui import QCloseEvent, QIcon
-from PySide6.QtSvgWidgets import QSvgWidget
+from PySide6.QtGui import QCloseEvent, QIcon, QImage, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
@@ -33,14 +32,40 @@ from ui.media_cleaner_tab import MediaCleanerTab
 from ui.quick_clean_tab import QuickCleanTab
 from ui.widgets import render_svg_icon
 
-APP_VERSION = "1.7.3"
+APP_VERSION = "1.7.4"
 
 _FROZEN_ROOT = getattr(sys, "_MEIPASS", None)
-ASSETS_ICONS_DIR = (
-    (Path(_FROZEN_ROOT) / "assets" / "icons")
+ASSETS_DIR = (
+    (Path(_FROZEN_ROOT) / "assets")
     if _FROZEN_ROOT
-    else (Path(__file__).resolve().parent.parent / "assets" / "icons")
+    else (Path(__file__).resolve().parent.parent / "assets")
 )
+ASSETS_ICONS_DIR = ASSETS_DIR / "icons"
+
+
+def _load_app_pixmap(filepath: Path, size: int = 36) -> QPixmap:
+    """Load icon.ico via QPixmap or Pillow fallback so it works even without Qt ICO plugin."""
+    if not filepath.is_file():
+        return QPixmap()
+    pix = QPixmap(str(filepath))
+    if pix.isNull():
+        try:
+            from PIL import Image
+
+            with Image.open(filepath) as img:
+                rgba = img.convert("RGBA")
+                data = rgba.tobytes("raw", "RGBA")
+                qimg = QImage(
+                    data,
+                    rgba.width,
+                    rgba.height,
+                    rgba.width * 4,
+                    QImage.Format_RGBA8888,
+                ).copy()
+                pix = QPixmap.fromImage(qimg)
+        except Exception:
+            return QPixmap()
+    return pix.scaled(size, size, Qt.KeepAspectRatio, Qt.SmoothTransformation)
 
 
 class MainWindow(QMainWindow):
@@ -55,11 +80,10 @@ class MainWindow(QMainWindow):
         self.resize(1360, 800)
         self.setMinimumSize(1080, 660)
 
-        logo_ico = ASSETS_ICONS_DIR / "app_logo.ico"
-        logo_svg = ASSETS_ICONS_DIR / "app_logo.svg"
-        win_icon = render_svg_icon(str(logo_svg)) if logo_svg.is_file() else QIcon()
-        if not win_icon.isNull():
-            self.setWindowIcon(win_icon)
+        logo_ico = ASSETS_DIR / "icon.ico"
+        logo_pix = _load_app_pixmap(logo_ico, 64)
+        if not logo_pix.isNull():
+            self.setWindowIcon(QIcon(logo_pix))
         elif logo_ico.is_file():
             self.setWindowIcon(QIcon(str(logo_ico)))
 
@@ -85,9 +109,10 @@ class MainWindow(QMainWindow):
         # App Branding
         brand_row = QHBoxLayout()
         brand_row.setSpacing(10)
-        logo_svg = ASSETS_ICONS_DIR / "app_logo.svg"
-        if logo_svg.is_file():
-            logo_widget = QSvgWidget(str(logo_svg))
+        brand_pix = _load_app_pixmap(ASSETS_DIR / "icon.ico", 36)
+        if not brand_pix.isNull():
+            logo_widget = QLabel()
+            logo_widget.setPixmap(brand_pix)
             logo_widget.setFixedSize(36, 36)
             brand_row.addWidget(logo_widget)
 

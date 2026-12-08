@@ -79,7 +79,17 @@ def main() -> int:
     _install_exception_hook()
 
     window = MainWindow()
+    app.setWindowIcon(window.windowIcon())
     window.show()
+    if sys.platform == "win32" and getattr(sys, "frozen", False):
+        try:
+            hicon = ctypes.windll.shell32.ExtractIconW(0, sys.executable, 0)
+            if hicon and hicon > 1:
+                hwnd = int(window.winId())
+                ctypes.windll.user32.SendMessageW(hwnd, 0x0080, 0, hicon)
+                ctypes.windll.user32.SendMessageW(hwnd, 0x0080, 1, hicon)
+        except Exception:
+            pass
     exit_code = app.exec()
     local_service.stop()
     return exit_code
