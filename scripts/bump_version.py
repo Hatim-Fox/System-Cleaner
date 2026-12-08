@@ -21,8 +21,8 @@ def bump_version(file_path, pattern):
 
     major, minor, patch = match.groups()
     new_patch = int(patch) + 1
-    old_version_str = f'"{major}.{minor}.{patch}"'
-    new_version_str = f'"{major}.{minor}.{new_patch}"'
+    old_version_str = f"{major}.{minor}.{patch}"
+    new_version_str = f"{major}.{minor}.{new_patch}"
     
     full_match = match.group(0)
     new_full_match = full_match.replace(old_version_str, new_version_str)

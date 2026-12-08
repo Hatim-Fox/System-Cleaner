@@ -1,8 +1,20 @@
 # System Cleaner
 
-> **Current Version:** `v1.7.0`  
-> **Project Start Date:** `2026-12-07`  
-> **Platform:** Windows 10 / 11 (Python 3.10+, PySide6 / Qt6)
+<div align="center">
+
+![Version](https://img.shields.io/badge/version-1.7.4-6c63ff?style=for-the-badge)
+![Python](https://img.shields.io/badge/Python-3.10+-3776ab?style=for-the-badge&logo=python&logoColor=white)
+![PySide6](https://img.shields.io/badge/PySide6-Qt6-06d6a0?style=for-the-badge)
+![Platform](https://img.shields.io/badge/Platform-Windows-0078d4?style=for-the-badge&logo=windows)
+![License](https://img.shields.io/badge/License-MIT-a78bfa?style=for-the-badge)
+
+**Windows desktop suite for auditing application directories, cleaning temp/dev caches, and deduplicating media.**
+
+</div>
+
+---
+
+## Overview
 
 A modern, dark-mode Windows desktop suite built with **Python** and **PySide6** to audit application directories, clean Windows temporary caches, deduplicate media files, and safely wipe disposable project/build caches without touching original `Assets` or source code.
 

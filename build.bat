@@ -23,6 +23,7 @@ if exist "dist\SystemCleaner.exe" del /f /q "dist\SystemCleaner.exe"
 echo.
 echo [2.5/3] Incrementing version...
 python scripts\bump_version.py ui\main_window.py --pattern "APP_VERSION\s*=\s*\"(\d+)\.(\d+)\.(\d+)\""
+python scripts\bump_version.py README.md --pattern "version-(\d+)\.(\d+)\.(\d+)"
 
 echo.
 echo [3/3] Packaging SystemCleaner.exe...
